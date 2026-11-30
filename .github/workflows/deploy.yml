@@ -11,103 +11,31 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Deploy and Notify
+      - name: Deploy Application
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ec2-user
           key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
           command_timeout: 60m
-
           script: |
-            REPO="${{ github.repository }}"
-            BRANCH="${{ github.ref_name }}"
-            WORKFLOW="${{ github.workflow }}"
-            WEBHOOK="${{ secrets.ROCKETCHAT_WEBHOOK }}"
+            set -e
 
-            export REPO BRANCH WORKFLOW WEBHOOK
+            cd /home/ec2-user/hari-event
 
-            notify_failure() {
-              STAGE="$1"
-              LOGFILE="$2"
+            git fetch origin
+            git reset --hard origin/main
 
-              LOGS=$(tail -20 "$LOGFILE" 2>/dev/null || echo "Log unavailable")
+            cd backend
+            npm install --legacy-peer-deps
 
-              TEXT="🚨 CI/CD FAILURE
+            cd ../frontend
+            npm install --legacy-peer-deps
+            npm run build
 
-            Repository : $REPO
-            Branch     : $BRANCH
-            Workflow   : $WORKFLOW
-            Failed Stage : $STAGE
+            pm2 restart hari-event-backend
+            pm2 restart hari-event-frontend
+            pm2 save
 
-            Logs:
-            $LOGS"
+            echo "Deployment successful"
 
-              export TEXT
-
-              python3 -c '
-            import json,os
-            print(json.dumps({"text": os.environ["TEXT"]))
-            ' > /tmp/rocket.json
-
-              curl -s -H "Content-Type: application/json" \
-                -X POST --data @/tmp/rocket.json "$WEBHOOK"
-
-              exit 1
-            }
-
-            notify_success() {
-              TEXT="✅ DEPLOYMENT SUCCESSFUL
-
-            Repository : $REPO
-            Branch     : $BRANCH
-            Workflow   : $WORKFLOW
-
-            Git Pull              : SUCCESS
-            Backend Install        : SUCCESS
-            Frontend Install       : SUCCESS
-            Frontend Build         : SUCCESS
-            PM2 Backend Restart    : SUCCESS
-            PM2 Frontend Restart   : SUCCESS"
-
-              export TEXT
-
-              python3 -c '
-            import json,os
-            print(json.dumps({"text": os.environ["TEXT"]}))
-            ' > /tmp/rocket.json
-
-              curl -s -H "Content-Type: application/json" \
-                -X POST --data @/tmp/rocket.json "$WEBHOOK"
-            }
-
-            cd /home/ec2-user/hari-event || notify_failure "Repository Access" /etc/hosts
-
-            git fetch origin > /tmp/git.log 2>&1
-            [ $? -eq 0 ] || notify_failure "Git Fetch" /tmp/git.log
-
-            git reset --hard origin/main >> /tmp/git.log 2>&1
-            [ $? -eq 0 ] || notify_failure "Git Reset" /tmp/git.log
-
-            cd backend || notify_failure "Backend Directory" /tmp/git.log
-
-            npm install --legacy-peer-deps > /tmp/backend.log 2>&1
-            [ $? -eq 0 ] || notify_failure "Backend Install" /tmp/backend.log
-
-            cd ../frontend || notify_failure "Frontend Directory" /tmp/backend.log
-
-            npm install --legacy-peer-deps > /tmp/frontend-install.log 2>&1
-            [ $? -eq 0 ] || notify_failure "Frontend Install" /tmp/frontend-install.log
-
-            npm run build > /tmp/frontend-build.log 2>&1
-            [ $? -eq 0 ] || notify_failure "Frontend Build" /tmp/frontend-build.log
-
-            pm2 restart hari-event-backend > /tmp/pm2-backend.log 2>&1
-            [ $? -eq 0 ] || notify_failure "PM2 Backend Restart" /tmp/pm2-backend.log
-
-            pm2 restart hari-event-frontend > /tmp/pm2-frontend.log 2>&1
-            [ $? -eq 0 ] || notify_failure "PM2 Frontend Restart" /tmp/pm2-frontend.log
-
-            pm2 save > /tmp/pm2-save.log 2>&1
-
-            notify_success
