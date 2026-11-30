@@ -1,41 +1,40 @@
 
-name: Deploy Application
+name: Event Management Deployment
 
 on:
   push:
     branches:
       - main
 
+  workflow_dispatch:
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Deploy Application
+      - name: Deploy to VirtualBox VM
         uses: appleboy/ssh-action@v1.0.3
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ec2-user
-          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
-          command_timeout: 60m
+          host: ${{ secrets.VM_SECRET }}
+          username: ${{ secrets.VM_USERNAME }}
+          key: ${{ secrets.VM_PRIVATE_KEY }}
+          port: 22
+          timeout: 30s
+          command_timeout: 5m
           script: |
-            set -e
+            cd /root/Task19/event-management
 
-            cd /home/ec2-user/hari-event
-
-            git fetch origin
-            git reset --hard origin/main
+            git pull origin main
 
             cd backend
-            npm install --legacy-peer-deps
+            npm install
+            pm2 restart event-backend || pm2 start server.js --name event-backend
 
             cd ../frontend
-            npm install --legacy-peer-deps
+            npm install
             npm run build
 
-            pm2 restart hari-event-backend
-            pm2 restart hari-event-frontend
             pm2 save
-
-            echo "Deployment successful"
+            echo "Deployment completed"
 
