@@ -10,31 +10,52 @@ on:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    name: Deploy Event Management
+    runs-on: self-hosted
 
     steps:
-      - name: Deploy to VirtualBox VM
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          host: ${{ secrets.VM_SECRET }}
-          username: ${{ secrets.VM_USERNAME }}
-          key: ${{ secrets.VM_PRIVATE_KEY }}
-          port: 22
-          timeout: 30s
-          command_timeout: 5m
-          script: |
-            cd /root/Task19/event-management
+          node-version: '22'
 
-            git pull origin main
+      - name: Install Backend Dependencies
+        run: |
+          cd backend
+          npm install
 
-            cd backend
-            npm install
-            pm2 restart event-backend || pm2 start server.js --name event-backend
+      - name: Install Frontend Dependencies
+        run: |
+          cd frontend
+          npm install
 
-            cd ../frontend
-            npm install
-            npm run build
+      - name: Build Frontend
+        run: |
+          cd frontend
+          npm run build
 
-            pm2 save
-            echo "Deployment completed"
+      - name: Install PM2
+        run: |
+          npm install -g pm2
+
+      - name: Deploy Backend
+        run: |
+          pm2 delete event-backend || true
+          pm2 start backend/server.js --name event-backend
+
+      - name: Deploy Frontend
+        run: |
+          pm2 delete event-frontend || true
+          pm2 serve frontend/dist 4173 --name event-frontend --spa
+
+      - name: Save PM2 Processes
+        run: |
+          pm2 save
+
+      - name: Check Deployment
+        run: |
+          pm2 status
 
